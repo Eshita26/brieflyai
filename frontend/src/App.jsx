@@ -68,7 +68,7 @@ export default function App() {
       const data = await analyzeRequest(input);
       setBrief(data);
     } catch (err) {
-      setError("Could not reach the backend server. Make sure FastAPI is running on port 8000.");
+      setError("${err.message}");
     } finally {
       setLoading(false);
     }
