@@ -1,6 +1,7 @@
 from io import BytesIO
 from datetime import datetime
 from xml.sax.saxutils import escape
+import unicodedata
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -20,12 +21,69 @@ from reportlab.platypus import (
 from schemas import ProjectBrief
 
 
+# --------------------------------
+# SAFE TEXT HANDLING
+# --------------------------------
+
 def safe_text(value):
-    """Safely escape text before adding it to a ReportLab Paragraph."""
+    """
+    Normalize and safely escape text before adding it
+    to a ReportLab Paragraph.
+
+    Prevents unsupported Unicode characters from
+    appearing as black square boxes in the PDF.
+    """
+
     if value is None or value == "":
         return "Not provided"
-    return escape(str(value)).replace("\n", "<br/>")
 
+    text = str(value)
+
+    # Replace common Unicode punctuation with
+    # characters supported by standard PDF fonts.
+    replacements = {
+        "\u2013": "-",       # En dash
+        "\u2014": "-",       # Em dash
+        "\u2011": "-",       # Non-breaking hyphen
+        "\u2010": "-",       # Hyphen
+        "\u2012": "-",       # Figure dash
+        "\u2015": "-",       # Horizontal bar
+        "\u2018": "'",       # Left single quotation
+        "\u2019": "'",       # Right single quotation
+        "\u201c": '"',       # Left double quotation
+        "\u201d": '"',       # Right double quotation
+        "\u2026": "...",     # Ellipsis
+        "\u00a0": " ",        # Non-breaking space
+        "\u2022": "-",        # Bullet
+        "\u00ae": "(R)",      # Registered symbol
+        "\u00a9": "(C)",      # Copyright symbol
+        "\u2122": "(TM)",     # Trademark symbol
+        "\u20b9": "Rs.",      # Indian rupee symbol
+        "\u2192": "->",       # Right arrow
+        "\u2190": "<-",       # Left arrow
+        "\u2264": "<=",       # Less than or equal
+        "\u2265": ">=",       # Greater than or equal
+        "\u00d7": "x",        # Multiplication
+        "\u00f7": "/",        # Division
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    # Normalize Unicode characters.
+    text = unicodedata.normalize("NFKC", text)
+
+    # ReportLab's standard Helvetica fonts use WinAnsi.
+    # Replace unsupported characters to avoid black boxes.
+    text = text.encode("cp1252", errors="replace").decode("cp1252")
+
+    # Escape XML/HTML characters for ReportLab Paragraph.
+    return escape(text).replace("\n", "<br/>")
+
+
+# --------------------------------
+# PDF GENERATOR
+# --------------------------------
 
 def generate_pdf(brief: ProjectBrief) -> bytes:
 
@@ -216,7 +274,8 @@ def generate_pdf(brief: ProjectBrief) -> bytes:
     status_labels = {
         "confirmed": "Confirmed",
         "needs_confirmation": "Needs Confirmation",
-        "missing": "Missing"
+        "missing": "Missing",
+        "rejected": "Rejected"
     }
 
     requirement_data = [[
@@ -232,14 +291,17 @@ def generate_pdf(brief: ProjectBrief) -> bytes:
 
         requirement_data.append([
             Paragraph(safe_text(req.title), small_style),
+
             Paragraph(
                 safe_text(req.category.replace("_", " ").title()),
                 small_style
             ),
+
             Paragraph(
-                status_labels.get(req.status, req.status),
+                safe_text(status_labels.get(req.status, req.status)),
                 small_style
             ),
+
             Paragraph(safe_text(evidence), small_style)
         ])
 
@@ -372,10 +434,20 @@ def generate_pdf(brief: ProjectBrief) -> bytes:
 
             story.append(
                 Paragraph(
-                    f"&bull; {safe_text(item)}",
+                    f"<b>{safe_text(item.id)}.</b> "
+                    f"{safe_text(item.text)}",
                     body_style
                 )
             )
+
+            story.append(
+                Paragraph(
+                    f"<b>Basis:</b> {safe_text(item.basis)}",
+                    small_style
+                )
+            )
+
+            story.append(Spacer(1, 4))
 
     else:
 
@@ -400,10 +472,27 @@ def generate_pdf(brief: ProjectBrief) -> bytes:
 
             story.append(
                 Paragraph(
-                    f"&bull; {safe_text(item)}",
+                    f"<b>{safe_text(item.id)}. "
+                    f"{safe_text(item.title)}</b>",
                     body_style
                 )
             )
+
+            story.append(
+                Paragraph(
+                    f"<b>Impact:</b> {safe_text(item.impact)}",
+                    small_style
+                )
+            )
+
+            story.append(
+                Paragraph(
+                    f"<b>Severity:</b> {safe_text(item.severity)}",
+                    small_style
+                )
+            )
+
+            story.append(Spacer(1, 4))
 
     else:
 

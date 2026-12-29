@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 
 from pymongo import MongoClient
 from dotenv import load_dotenv
@@ -33,7 +34,6 @@ def connect_to_database():
         serverSelectionTimeoutMS=10000
     )
 
-    # Verify connection
     client.admin.command("ping")
 
     db = client[DATABASE_NAME]
@@ -69,7 +69,8 @@ def save_brief(brief_id: str, brief_data: dict):
 
     document = {
         "_id": brief_id,
-        **brief_data
+        **brief_data,
+        "created_at": datetime.now(timezone.utc).isoformat()
     }
 
     collection.insert_one(document)
@@ -93,6 +94,38 @@ def get_brief(brief_id: str):
 
 
 # -----------------------------------
+# GET ALL PROJECT BRIEFS
+# -----------------------------------
+
+def get_all_briefs():
+
+    collection = get_briefs_collection()
+
+    briefs = collection.find(
+        {},
+        {
+            "_id": 1,
+            "domain": 1,
+            "objective": 1,
+            "created_at": 1
+        }
+    ).sort("created_at", -1)
+
+    result = []
+
+    for brief in briefs:
+
+        result.append({
+            "brief_id": brief["_id"],
+            "domain": brief.get("domain", "Unknown"),
+            "objective": brief.get("objective", ""),
+            "created_at": brief.get("created_at")
+        })
+
+    return result
+
+
+# -----------------------------------
 # UPDATE PROJECT BRIEF
 # -----------------------------------
 
@@ -105,7 +138,7 @@ def update_brief(brief_id: str, updated_data: dict):
         {"$set": updated_data}
     )
 
-    return result.modified_count > 0
+    return result.matched_count > 0
 
 
 # -----------------------------------

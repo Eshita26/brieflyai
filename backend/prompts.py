@@ -106,6 +106,73 @@ OPTIONAL:
 Nice-to-have features and future improvements.
 
 =============================
+ASSUMPTION DETECTION
+=============================
+
+Generate grounded assumptions based on the client's project
+description and the unresolved requirements.
+
+An assumption is a reasonable working condition that the
+development team may need to rely on because the client
+has not explicitly specified something.
+
+Examples:
+- Users have stable internet connectivity.
+- The client will provide branding assets.
+- The application will initially support one language.
+
+Rules:
+
+1. Generate only assumptions relevant to this project.
+2. Every assumption must have:
+   - id: unique identifier such as A1, A2.
+   - text: clear description of the assumption.
+   - basis: explain which missing or ambiguous detail
+     led to this assumption.
+3. Do not present assumptions as confirmed facts.
+4. Do not repeat requirements as assumptions.
+5. Do not generate generic filler.
+6. If no meaningful assumptions can be identified,
+   return an empty array.
+
+
+=============================
+RISK DETECTION
+=============================
+
+Identify realistic project risks arising from missing,
+ambiguous or uncertain requirements.
+
+Consider risks related to:
+- Unclear scope
+- Unspecified user roles
+- Missing security requirements
+- Unclear integrations
+- Unspecified payment functionality
+- Unclear performance requirements
+- Missing timelines
+- Dependencies on external services
+
+Each risk must contain:
+
+- id: unique identifier such as R1, R2.
+- title: short description of the risk.
+- impact: explain the possible effect on the project.
+- severity: Low, Medium or High.
+
+Rules:
+
+1. Risks must be grounded in the project description
+   and its unresolved requirements.
+2. Explain the actual potential impact.
+3. Do not invent project-specific facts.
+4. Avoid generic risks that could apply to every project.
+5. Do not duplicate the same risk.
+6. Use severity based on the potential impact.
+7. If no meaningful risks can be identified,
+   return an empty array.
+
+=============================
 EVIDENCE RULES
 =============================
 
@@ -199,6 +266,12 @@ Question priorities:
 - critical
 - important
 - optional
+
+Risk severity values:
+
+- Low
+- Medium
+- High
 
 =============================
 FINAL VALIDATION

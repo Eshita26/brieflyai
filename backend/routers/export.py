@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
+
 from io import BytesIO
 
 from database.database import get_brief
@@ -7,7 +8,6 @@ from schemas import ProjectBrief
 from pdf.pdf_generator import generate_pdf
 
 
-# Create API router
 router = APIRouter()
 
 
@@ -15,20 +15,22 @@ router = APIRouter()
 def export_project_brief(brief_id: str):
 
     try:
+
         # 1. Retrieve brief from MongoDB
         document = get_brief(brief_id)
 
         if document is None:
+
             raise HTTPException(
                 status_code=404,
                 detail="Project brief not found."
             )
 
-        # 2. Remove MongoDB internal ID
+        # 2. Remove MongoDB metadata
         brief_data = {
             key: value
             for key, value in document.items()
-            if key != "_id"
+            if key not in ["_id", "created_at"]
         }
 
         # 3. Validate project brief
@@ -51,6 +53,7 @@ def export_project_brief(brief_id: str):
         raise
 
     except Exception as e:
+
         print("PDF EXPORT ERROR:", repr(e))
 
         raise HTTPException(

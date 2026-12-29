@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+import re
 
 from schemas import (
     AnswerRequest,
@@ -12,78 +13,155 @@ from database.database import get_brief, update_brief
 router = APIRouter()
 
 
+# --------------------------------
+# INTERPRET CLIENT ANSWER
+# --------------------------------
+
 def interpret_client_answer(answer: str) -> str:
     """
-    Interpret a client's answer.
+    Interpret the client's latest answer.
 
     Returns:
-        yes       -> Client confirms the requirement.
-        no        -> Client rejects the requirement.
-        unclear   -> Client's answer is ambiguous.
+        yes     -> Requirement confirmed.
+        no      -> Requirement rejected.
+        unclear -> Further clarification required.
     """
 
-    normalized = answer.strip().lower()
+    text = answer.strip().lower()
 
-    yes_phrases = [
-        "yes",
-        "yeah",
-        "yep",
-        "sure",
-        "correct",
-        "absolutely",
-        "definitely",
-        "we do",
-        "we want",
-        "we need",
-        "we would like",
-        "please include",
-        "include it",
-        "required",
-        "it is required",
-        "go ahead"
+    # Normalize curly apostrophes
+    text = text.replace("’", "'").replace("‘", "'")
+
+    # Normalize whitespace
+    text = re.sub(r"\s+", " ", text)
+
+    if not text:
+        return "unclear"
+
+    # --------------------------------
+    # 1. UNCERTAIN RESPONSES
+    # --------------------------------
+
+    uncertain_patterns = [
+        r"\bnot sure\b",
+        r"\bmaybe\b",
+        r"\bperhaps\b",
+        r"\bhaven't decided\b",
+        r"\bhave not decided\b",
+        r"\bnot decided\b",
+        r"\buncertain\b",
+        r"\bwe will decide later\b",
+        r"\bwe'll decide later\b"
     ]
 
-    no_phrases = [
-        "no",
-        "nope",
-        "not required",
-        "not needed",
-        "don't need",
-        "do not need",
-        "dont need",
-        "we don't want",
-        "we do not want",
-        "we don't require",
-        "we do not require",
-        "exclude it",
-        "skip it",
-        "not necessary"
+    if any(re.search(p, text) for p in uncertain_patterns):
+        return "unclear"
+
+    # --------------------------------
+    # 2. NEGATIVE RESPONSES
+    # --------------------------------
+
+    negative_patterns = [
+        r"^\s*(no|nope|nah)\b",
+        r"\bnot required\b",
+        r"\bnot needed\b",
+        r"\bnot necessary\b",
+        r"\bdo not need\b",
+        r"\bdon't need\b",
+        r"\bdo not want\b",
+        r"\bdon't want\b",
+        r"\bdo not require\b",
+        r"\bdon't require\b",
+        r"\bwill not use\b",
+        r"\bwon't use\b",
+        r"\bdo not use\b",
+        r"\bdon't use\b",
+        r"\bshould not be included\b",
+        r"\bshouldn't be included\b",
+        r"\bexclude\b",
+        r"\bskip\b",
+        r"\bwithout online payments\b",
+        r"\bno online payments\b",
+        r"\bnot at all\b"
     ]
 
-    # Check explicit negative answers first
-    if any(
-        normalized == phrase or normalized.startswith(phrase + " ")
-        or normalized.startswith(phrase + ",")
-        for phrase in no_phrases
-    ):
+    if any(re.search(p, text) for p in negative_patterns):
         return "no"
 
-    # Check explicit positive answers
-    if any(
-        normalized == phrase or normalized.startswith(phrase + " ")
-        or normalized.startswith(phrase + ",")
-        for phrase in yes_phrases
-    ):
+    # --------------------------------
+    # 3. POSITIVE RESPONSES
+    # --------------------------------
+
+    positive_patterns = [
+        r"^\s*(yes|yeah|yep|sure|correct|absolutely|definitely)\b",
+        r"\bwe need\b",
+        r"\bwe want\b",
+        r"\bwe require\b",
+        r"\bwe would like\b",
+        r"\bplease include\b",
+        r"\binclude it\b",
+        r"\bit is required\b",
+        r"\bmust have\b",
+        r"\bshould include\b",
+        r"\bgo ahead\b",
+        r"\bplease add\b",
+        r"\bimplement it\b"
+    ]
+
+    if any(re.search(p, text) for p in positive_patterns):
+        return "yes"
+
+    # --------------------------------
+    # 4. POSITIVE SELECTIONS / CHOICES
+    # --------------------------------
+
+    selection_patterns = [
+        r"\b(?:use|choose|select|integrate|prefer|implement)\s+[a-z0-9]",
+        r"\bgo with\s+[a-z0-9]",
+        r"\bwe have selected\s+[a-z0-9]",
+        r"\bwe will use\s+[a-z0-9]",
+        r"\b[a-z0-9]+\s+instead of\s+[a-z0-9]+",
+        r"\bwe prefer\s+[a-z0-9]"
+    ]
+
+    if any(re.search(p, text) for p in selection_patterns):
         return "yes"
 
     return "unclear"
 
 
-@router.post("/answer", response_model=AnswerResponse)
+# --------------------------------
+# ANSWER API
+# --------------------------------
+
+@router.post(
+    "/answer",
+    response_model=AnswerResponse
+)
 def answer_question(request: AnswerRequest):
 
-    # 1. Retrieve project brief
-    document = get_brief(request.brief_id)
+    # 1. Validate answer
+
+    answer_text = request.answer.strip()
+
+    if not answer_text:
+        raise HTTPException(
+            status_code=422,
+            detail="Answer cannot be empty."
+        )
+
+    # 2. Retrieve project brief
+
+    try:
+        document = get_brief(request.brief_id)
+
+    except Exception as e:
+        print("DATABASE RETRIEVAL ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve project brief."
+        )
 
     if document is None:
         raise HTTPException(
@@ -91,16 +169,29 @@ def answer_question(request: AnswerRequest):
             detail="Project brief not found."
         )
 
-    # 2. Remove MongoDB internal ID
+    # 3. Remove MongoDB internal fields
+
     brief_data = {
         key: value
         for key, value in document.items()
-        if key != "_id"
+        if key not in ["_id", "created_at"]
     }
 
-    brief = ProjectBrief.model_validate(brief_data)
+    # 4. Validate stored project brief
 
-    # 3. Find clarification question
+    try:
+        brief = ProjectBrief.model_validate(brief_data)
+
+    except Exception as e:
+        print("BRIEF VALIDATION ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Stored project brief has an invalid structure."
+        )
+
+    # 5. Find clarification question
+
     question = next(
         (
             q for q in brief.questions
@@ -115,14 +206,8 @@ def answer_question(request: AnswerRequest):
             detail="Question not found."
         )
 
-    # 4. Prevent duplicate answers
-    if question.answered:
-        raise HTTPException(
-            status_code=400,
-            detail="This question has already been answered."
-        )
+    # 6. Find linked requirement
 
-    # 5. Find linked requirement
     requirement = next(
         (
             r for r in brief.requirements
@@ -137,59 +222,76 @@ def answer_question(request: AnswerRequest):
             detail="Linked requirement not found."
         )
 
-    # 6. Save client answer
-    question.answered = True
-    question.answer_text = request.answer.strip()
+    # 7. Interpret latest answer
 
-    # 7. Interpret client answer
-    interpretation = interpret_client_answer(request.answer)
+    interpretation = interpret_client_answer(answer_text)
+
+    # 8. Update clarification question
+
+    # Repeated answers are allowed.
+    # Latest answer replaces previous answer.
+
+    question.answered = True
+    question.answer_text = answer_text
+
+    # 9. Update linked requirement
+
+    requirement.evidence = None
 
     if interpretation == "yes":
 
         requirement.status = "confirmed"
-        requirement.evidence = None
 
         requirement.reason = (
             "Client explicitly confirmed this requirement. "
-            f"Client response: {request.answer.strip()}"
+            f"Latest client response: {answer_text}"
         )
+
+        message = "Requirement confirmed successfully."
 
     elif interpretation == "no":
 
-        requirement.status = "confirmed"
-        requirement.evidence = None
-
-        requirement.title = (
-            requirement.title
-            if "(not required)" in requirement.title.lower()
-            else requirement.title + " (not required)"
-        )
+        requirement.status = "rejected"
 
         requirement.reason = (
-            "Client explicitly stated that this requirement "
-            "is not needed. "
-            f"Client response: {request.answer.strip()}"
+            "Client explicitly rejected this requirement. "
+            f"Latest client response: {answer_text}"
         )
+
+        message = "Requirement rejected successfully."
 
     else:
 
         requirement.status = "needs_confirmation"
-        requirement.evidence = None
 
         requirement.reason = (
             "Client provided an answer, but its meaning "
-            "is not sufficiently clear to confirm or reject "
-            "the requirement. "
-            f"Client response: {request.answer.strip()}"
+            "is not sufficiently clear. Further clarification "
+            "is required. "
+            f"Latest client response: {answer_text}"
         )
 
-    # 8. Save updated brief in MongoDB
+        message = (
+            "Answer saved. Further clarification is required."
+        )
+
+    # 10. Save updated brief in MongoDB
+
     updated_data = brief.model_dump()
 
-    success = update_brief(
-        request.brief_id,
-        updated_data
-    )
+    try:
+        success = update_brief(
+            request.brief_id,
+            updated_data
+        )
+
+    except Exception as e:
+        print("DATABASE UPDATE ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to save the updated answer."
+        )
 
     if not success:
         raise HTTPException(
@@ -197,8 +299,9 @@ def answer_question(request: AnswerRequest):
             detail="Failed to update project brief."
         )
 
-    # 9. Return updated requirement
+    # 11. Return updated requirement
+
     return AnswerResponse(
-        message="Client answer saved and requirement updated successfully.",
+        message=message,
         updated_requirement=requirement
     )

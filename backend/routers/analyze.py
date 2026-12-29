@@ -2,15 +2,24 @@ from fastapi import APIRouter, HTTPException
 from uuid import uuid4
 
 from schemas import AnalyzeRequest, AnalyzeResponse
+
 from services.llm_service import analyze_project
 from services.verifier import verify_evidence
+
 from database.database import save_brief
 
 
 router = APIRouter()
 
 
-@router.post("/analyze", response_model=AnalyzeResponse)
+# -----------------------------------
+# ANALYZE CLIENT REQUEST
+# -----------------------------------
+
+@router.post(
+    "/analyze",
+    response_model=AnalyzeResponse
+)
 def analyze_client_request(request: AnalyzeRequest):
 
     try:
