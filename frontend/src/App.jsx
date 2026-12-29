@@ -68,7 +68,7 @@ export default function App() {
       const data = await analyzeRequest(input);
       setBrief(data);
     } catch (err) {
-      setError("${err.message}");
+      setError(err.message);
     } finally {
       setLoading(false);
     }
