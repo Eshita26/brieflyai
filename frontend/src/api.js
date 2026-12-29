@@ -1,4 +1,4 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://brieflyai-backend-mnnv.onrender.com";
 
 function normalizeBrief(data, rawRequestFallback = "") {
   const inner = data.brief || data;
@@ -16,7 +16,7 @@ function normalizeBrief(data, rawRequestFallback = "") {
 }
 
 export async function analyzeRequest(rawRequest) {
-  const res = await fetch(`${BASE_URL}/analyze`, {
+  const res = await fetch(`${API_BASE_URL}/analyze`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ project_description: rawRequest }),
@@ -27,7 +27,7 @@ export async function analyzeRequest(rawRequest) {
 }
 
 export async function submitAnswer(briefId, questionId, answerText) {
-  const res = await fetch(`${BASE_URL}/answer`, {
+  const res = await fetch(`${API_BASE_URL}/answer`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -41,5 +41,5 @@ export async function submitAnswer(briefId, questionId, answerText) {
 }
 
 export function getExportPdfUrl(briefId) {
-  return `${BASE_URL}/export/${briefId}`;
+  return `${API_BASE_URL}/export/${briefId}`;
 }
